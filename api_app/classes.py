@@ -219,6 +219,11 @@ class Plugin(metaclass=ABCMeta):
             error_message = self.get_error_message(e, is_base_err=True)
             logger.exception(error_message)
 
+    @staticmethod
+    def _format_error_message(e: Exception) -> str:
+        """Format an exception message so it is never empty and fits AbstractReport.errors (max 512 chars)."""
+        return (str(e) or repr(e))[:512]
+
     def after_run_failed(self, e: Exception):
         """
         Handle the failure of the run function.
@@ -226,7 +231,8 @@ class Plugin(metaclass=ABCMeta):
         Args:
             e (Exception): The exception that caused the failure.
         """
-        self.report.errors.append(str(e))
+        self.report.errors = [str(err)[:512] for err in (self.report.errors or [])]
+        self.report.errors.append(self._format_error_message(e))
         self.report.status = self.report.STATUSES.FAILED
         self.report.save(update_fields=["status", "errors"])
         if isinstance(e, HTTPError) and (
@@ -297,7 +303,7 @@ class Plugin(metaclass=ABCMeta):
             traceback.print_exc()
         error_message = self.get_error_message(exc, is_base_err=is_base_err)
         logger.error(error_message)
-        self.report.errors.append(str(exc))
+        self.report.errors.append(self._format_error_message(exc))
         self.report.status = self.report.STATUSES.FAILED
 
     @classmethod

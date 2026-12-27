@@ -1,5 +1,8 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import requests
+
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 from api_app.analyzers_manager.observable_analyzers.ipquery import IPQuery
 from tests.api_app.analyzers_manager.unit_tests.observable_analyzers.base_test_class import (
     BaseAnalyzerTest,
@@ -40,3 +43,22 @@ class IPQueryTestCase(BaseAnalyzerTest):
             },
         }
         return patch("requests.get", return_value=MockUpResponse(mock_response, 200))
+
+    def test_request_exception_raises_analyzer_run_exception(self):
+        analyzer = self._setup_analyzer(MagicMock(), "ip", "20.190.144.170")
+        with (
+            patch("requests.get", side_effect=requests.ConnectionError("connection failed")),
+            self.assertRaises(AnalyzerRunException),
+        ):
+            analyzer.run()
+
+    def test_invalid_json_raises_analyzer_run_exception(self):
+        analyzer = self._setup_analyzer(MagicMock(), "ip", "20.190.144.170")
+        bad_response = MagicMock()
+        bad_response.raise_for_status.return_value = None
+        bad_response.json.side_effect = ValueError("Invalid JSON")
+        with (
+            patch("requests.get", return_value=bad_response),
+            self.assertRaises(AnalyzerRunException),
+        ):
+            analyzer.run()

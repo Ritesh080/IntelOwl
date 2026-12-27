@@ -299,7 +299,15 @@ def run_plugin(
         )
     except Exception as e:
         logger.exception(e)
-        config.reports.filter(job__pk=job_id).update(status=plugin.report_model.STATUSES.FAILED.value)
+        error_message = f"{e.__class__.__name__}: {e}"[:512]
+        for report in config.reports.filter(job__pk=job_id):
+            report.status = plugin.report_model.STATUSES.FAILED.value
+            report.end_time = now()
+            errors = [str(err)[:512] for err in (report.errors or [])]
+            if error_message not in errors:
+                errors.append(error_message)
+            report.errors = errors
+            report.save(update_fields=["status", "errors", "end_time"])
     job = Job.objects.get(pk=job_id)
     JobConsumer.serialize_and_send_job(job)
 

@@ -22,10 +22,13 @@ class IPQuery(classes.ObservableAnalyzer):
         logger.info(f"Running IPQuery Analyzer for {self.observable_name}")
 
         try:
-            response = requests.get(f"{self.url}{self.observable_name}?format=json")
+            response = requests.get(f"{self.url}{self.observable_name}?format=json", timeout=30)
             response.raise_for_status()
         except requests.RequestException as e:
-            raise AnalyzerRunException(e)
+            raise AnalyzerRunException(e) from e
 
-        results = response.json()
+        try:
+            results = response.json()
+        except ValueError as e:
+            raise AnalyzerRunException(f"IPQuery returned invalid JSON: {e}") from e
         return results

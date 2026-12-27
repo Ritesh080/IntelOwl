@@ -15,7 +15,7 @@ from api_app.visualizers_manager.models import VisualizerConfig, VisualizerRepor
 from certego_saas.apps.organization.membership import Membership
 from certego_saas.apps.organization.organization import Organization
 from certego_saas.apps.user.models import User
-from intel_owl.tasks import job_pipeline, send_plugin_report_to_elastic
+from intel_owl.tasks import job_pipeline, run_plugin, send_plugin_report_to_elastic
 from tests import CustomTestCase
 
 _now = datetime.datetime(2024, 10, 29, 11, tzinfo=datetime.UTC)
@@ -51,6 +51,46 @@ class JobPipelineTestCase(CustomTestCase):
         self.assertEqual(job.errors, ["RuntimeError: pipeline failed"])
         self.assertEqual(job.finished_analysis_time, _now)
         self.assertEqual(report.status, AnalyzerReport.STATUSES.FAILED)
+        mocked_send_job.assert_called_once_with(job)
+
+
+@patch("intel_owl.tasks.now", return_value=_now)
+class RunPluginTestCase(CustomTestCase):
+    def test_run_plugin_records_error_when_start_raises(self, *args, **kwargs):
+        analyzable = Analyzable.objects.create(name="20.190.144.170", classification=Classification.IP)
+        job = Job.objects.create(
+            tlp="AMBER",
+            user=self.user,
+            analyzable=analyzable,
+            status=Job.STATUSES.RUNNING_ANALYZERS,
+        )
+        config = AnalyzerConfig.objects.get(name="IPQuery")
+        task_id = uuid()
+        report = AnalyzerReport.objects.create(
+            config=config,
+            job=job,
+            status=AnalyzerReport.STATUSES.PENDING,
+            task_id=task_id,
+            parameters={},
+        )
+
+        long_detail = "e" * 600
+        with (
+            patch.object(
+                config.python_module.python_class,
+                "start",
+                side_effect=RuntimeError(long_detail),
+            ),
+            patch("api_app.websocket.JobConsumer.serialize_and_send_job") as mocked_send_job,
+        ):
+            run_plugin(job.pk, config.python_module.pk, config.pk, {}, task_id)
+
+        report.refresh_from_db()
+        self.assertEqual(report.status, AnalyzerReport.STATUSES.FAILED)
+        self.assertEqual(report.end_time, _now)
+        self.assertEqual(len(report.errors), 1)
+        self.assertEqual(len(report.errors[0]), 512)
+        self.assertTrue(report.errors[0].startswith("RuntimeError: eeee"))
         mocked_send_job.assert_called_once_with(job)
 
 

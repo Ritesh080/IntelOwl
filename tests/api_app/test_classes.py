@@ -70,6 +70,38 @@ class PluginTestCase(CustomTestCase):
             self.assertEqual(1, len(plugin.report.errors))
             self.assertEqual("Test", plugin.report.errors[0])
 
+    def test_start_errors_truncates_long_message(self):
+        long_msg = "x" * 700
+
+        def raise_long_error(self):
+            raise RuntimeError(long_msg)
+
+        with (
+            patch.multiple(Connector, __abstractmethods__=set()),
+            patch.multiple(Connector, run=raise_long_error),
+        ):
+            plugin = Connector(self.cc)
+            with self.assertRaises(RuntimeError):
+                plugin.start(self.job.pk, {}, uuid())
+            self.assertEqual(plugin.report.status, plugin.report.STATUSES.FAILED)
+            self.assertEqual(1, len(plugin.report.errors))
+            self.assertEqual(512, len(plugin.report.errors[0]))
+            self.assertEqual(long_msg[:512], plugin.report.errors[0])
+
+    def test_start_errors_empty_exception_message(self):
+        def raise_empty_error(self):
+            raise RuntimeError()
+
+        with (
+            patch.multiple(Connector, __abstractmethods__=set()),
+            patch.multiple(Connector, run=raise_empty_error),
+        ):
+            plugin = Connector(self.cc)
+            with self.assertRaises(RuntimeError):
+                plugin.start(self.job.pk, {}, uuid())
+            self.assertEqual(plugin.report.status, plugin.report.STATUSES.FAILED)
+            self.assertEqual(["RuntimeError()"], plugin.report.errors)
+
     def test_python_path(self):
         from api_app.analyzers_manager.observable_analyzers.dns.dns_resolvers.classic_dns_resolver import (  # noqa
             ClassicDNSResolver,

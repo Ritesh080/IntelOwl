@@ -6,6 +6,7 @@ import json
 import requests
 
 from api_app.analyzers_manager import classes
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 
 
 class MnemonicPassiveDNS(classes.ObservableAnalyzer):
@@ -19,15 +20,23 @@ class MnemonicPassiveDNS(classes.ObservableAnalyzer):
         pass
 
     def run(self):
-        if self.cof_format:
-            self.url += "cof/"
-        response = requests.get(self.url + self.observable_name, data={"limit": self.limit})
-        response.raise_for_status()
+        url = f"{self.url}cof/" if self.cof_format else self.url
+        try:
+            response = requests.get(
+                url + self.observable_name,
+                params={"limit": self.limit},
+                timeout=30,
+            )
+            response.raise_for_status()
+        except requests.RequestException as e:
+            raise AnalyzerRunException(f"Mnemonic PassiveDNS request failed: {e}") from e
 
-        if self.cof_format:
-            result = [json.loads(line) for line in response.text.splitlines()]
-
-        else:
-            result = response.json()
+        try:
+            if self.cof_format:
+                result = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+            else:
+                result = response.json()
+        except ValueError as e:
+            raise AnalyzerRunException(f"Mnemonic PassiveDNS returned invalid JSON: {e}") from e
 
         return result
