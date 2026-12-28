@@ -1,5 +1,8 @@
 from unittest.mock import MagicMock, patch
 
+import requests
+
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 from api_app.analyzers_manager.observable_analyzers.tor_nodes_danmeuk import (
     TorNodesDanMeUK,
 )
@@ -24,3 +27,23 @@ class TorNodesDanMeUKTestCase(BaseAnalyzerTest):
                 },
             ),
         ]
+
+    def test_run_raises_when_feed_update_fails(self):
+        forbidden_resp = requests.Response()
+        forbidden_resp.status_code = 403
+        analyzer = self._setup_analyzer(MagicMock(), "ip", "185.220.101.1")
+
+        for get_kwargs in (
+            {"return_value": forbidden_resp},
+            {"side_effect": requests.ConnectionError("connection failed")},
+        ):
+            with (
+                self.subTest(get_kwargs=get_kwargs),
+                patch(
+                    "api_app.analyzers_manager.observable_analyzers.tor_nodes_danmeuk.TorDanMeUKNode.objects",
+                    **{"exists.return_value": False},
+                ),
+                patch("requests.get", **get_kwargs),
+                self.assertRaises(AnalyzerRunException),
+            ):
+                analyzer.run()

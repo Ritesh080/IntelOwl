@@ -3,7 +3,6 @@
 
 import ipaddress
 import logging
-import traceback
 
 import requests
 from django.db import transaction
@@ -56,12 +55,11 @@ class FireHol_IPList(classes.ObservableAnalyzer):
         return result
 
     @classmethod
-    def update(cls, list_name=None):
+    def update(cls, list_name=None) -> bool:
         if list_name is None:
             list_names = set(FireholIPEntry.objects.values_list("list_name", flat=True))
-            for ln in list_names:
-                cls.update(ln)
-            return
+            results = [cls.update(ln) for ln in list_names]
+            return all(results)
 
         if ".ipset" not in list_name and ".netset" not in list_name:
             raise AnalyzerConfigurationException(
@@ -95,7 +93,7 @@ class FireHol_IPList(classes.ObservableAnalyzer):
 
             if not db_entries:
                 logger.warning(f"No valid IPs found in {list_name}")
-                return
+                return False
 
             with transaction.atomic():
                 FireholIPEntry.objects.filter(list_name=list_name).delete()
@@ -104,20 +102,22 @@ class FireHol_IPList(classes.ObservableAnalyzer):
             logger.info(
                 f"ended download of {list_name} from firehol iplist, inserted {len(db_entries)} entries"
             )
+            return True
 
         except Exception as e:
-            traceback.print_exc()
             logger.exception(e)
+            return False
 
     def check_iplist_status(self, list_name):
         first_entry = FireholIPEntry.objects.filter(list_name=list_name).first()
 
         if not first_entry:
-            self.update(list_name)
+            if not self.update(list_name):
+                raise AnalyzerRunException(f"Failed to update FireHol IP list: {list_name}")
             return
 
         now = timezone.now()
         time_diff = now - first_entry.updated_at
 
-        if time_diff.days >= 1:
-            self.update(list_name)
+        if time_diff.days >= 1 and not self.update(list_name):
+            raise AnalyzerRunException(f"Failed to update FireHol IP list: {list_name}")

@@ -7,6 +7,7 @@ import requests
 from django.db import transaction
 
 from api_app.analyzers_manager import classes
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 from api_app.analyzers_manager.models import TorDanMeUKNode
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,8 @@ class TorNodesDanMeUK(classes.ObservableAnalyzer):
     def run(self):
         if not TorDanMeUKNode.objects.exists():
             logger.info("TorDanMeUKNode table is empty, triggering update...")
-            self.update()
+            if not self.update():
+                raise AnalyzerRunException("Failed to update TorNodesDanMeUK dataset")
         result = {"found": False}
         if TorDanMeUKNode.objects.filter(ip=self.observable_name).exists():
             result["found"] = True

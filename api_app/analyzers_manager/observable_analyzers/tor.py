@@ -8,6 +8,7 @@ import requests
 from django.db import transaction
 
 from api_app.analyzers_manager import classes
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 from api_app.analyzers_manager.models import TorExitNode
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,8 @@ class Tor(classes.ObservableAnalyzer):
     def run(self):
         if not TorExitNode.objects.exists():
             logger.info("TorExitNode table is empty, triggering update...")
-            self.update()
+            if not self.update():
+                raise AnalyzerRunException("Failed to update Tor dataset")
         found = TorExitNode.objects.filter(ip=self.observable_name).exists()
         return {"found": found}
 

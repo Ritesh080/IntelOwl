@@ -8,6 +8,7 @@ import requests
 from django.db import transaction
 
 from api_app.analyzers_manager import classes
+from api_app.analyzers_manager.exceptions import AnalyzerRunException
 from api_app.analyzers_manager.models import PhishingArmyDomain
 from api_app.choices import Classification
 
@@ -20,7 +21,8 @@ class PhishingArmy(classes.ObservableAnalyzer):
     def run(self):
         if not PhishingArmyDomain.objects.exists():
             logger.info("PhishingArmyDomain table is empty, triggering update...")
-            self.update()
+            if not self.update():
+                raise AnalyzerRunException("Failed to update PhishingArmy dataset")
 
         to_analyze_observable = self.observable_name
         if self.observable_classification == Classification.URL:
